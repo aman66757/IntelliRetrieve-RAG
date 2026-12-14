@@ -180,7 +180,9 @@ def process_urls(urls):
 
         loader = UnstructuredURLLoader(
             urls=urls,
-            continue_on_failure=False
+            continue_on_failure=False,
+            strategy="fast",
+            mode="single"
         )
 
         data = loader.load()
