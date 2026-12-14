@@ -52,12 +52,15 @@ def initialize_components():
     api_key = os.getenv("GROQ_API_KEY")
 
     if not api_key:
+        try:
+            api_key = st.secrets["GROQ_API_KEY"]
+        except Exception:
+            api_key = None
 
-        raise ValueError(
-            "GROQ_API_KEY not found. "
-            "Please check your .env file."
-        )
+    if not api_key:
+        raise ValueError("GROQ_API_KEY not found. Check .env or Streamlit Secrets.")
 
+    os.environ["GROQ_API_KEY"] = api_key
     # Initialize Groq LLM
     if llm is None:
 
