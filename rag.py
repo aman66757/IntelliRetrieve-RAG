@@ -2,6 +2,7 @@ from uuid import uuid4
 from dotenv import load_dotenv
 from pathlib import Path
 import os
+import streamlit as st
 
 # ---------------- LANGCHAIN IMPORTS ----------------
 
@@ -48,20 +49,29 @@ def initialize_components():
 
     global llm, vector_store
 
-    # Check Groq API key
+    # Get Groq API key from environment or Streamlit Secrets
+
     api_key = os.getenv("GROQ_API_KEY")
 
     if not api_key:
+
         try:
             api_key = st.secrets["GROQ_API_KEY"]
+
         except Exception:
             api_key = None
 
     if not api_key:
-        raise ValueError("GROQ_API_KEY not found. Check .env or Streamlit Secrets.")
+
+        raise ValueError(
+            "GROQ_API_KEY not found. "
+            "Check your .env file or Streamlit Cloud Secrets."
+        )
 
     os.environ["GROQ_API_KEY"] = api_key
+
     # Initialize Groq LLM
+
     if llm is None:
 
         llm = ChatGroq(
@@ -71,6 +81,7 @@ def initialize_components():
         )
 
     # Initialize ChromaDB and embeddings
+
     if vector_store is None:
 
         VECTORSTORE_DIR.mkdir(
@@ -109,6 +120,7 @@ def is_valid_content(content):
         return False
 
     # Detect common access restriction messages
+
     blocked_phrases = [
         "access denied",
         "403 forbidden",
@@ -151,6 +163,7 @@ def process_urls(urls):
     initialize_components()
 
     # Validate URL format
+
     for url in urls:
 
         if not url.startswith(("http://", "https://")):
@@ -160,24 +173,40 @@ def process_urls(urls):
             )
 
     # Load website content
+
     yield "Loading webpage data..."
 
-    loader = UnstructuredURLLoader(
-        urls=urls,
-        continue_on_failure=True
-    )
+    try:
 
-    data = loader.load()
+        loader = UnstructuredURLLoader(
+            urls=urls,
+            continue_on_failure=False
+        )
+
+        data = loader.load()
+
+        print("Total documents loaded:", len(data))
+
+    except Exception as e:
+
+        print("\nWEBPAGE EXTRACTION ERROR:")
+        print(repr(e))
+
+        raise RuntimeError(
+            f"Website extraction failed: {str(e)}"
+        )
 
     if not data:
 
         raise RuntimeError(
-            "No content could be extracted from the URLs."
+            "No webpage documents were returned. "
+            "Check the URL and website accessibility."
         )
 
     yield f"Loaded {len(data)} webpage document(s)."
 
     # Validate extracted documents
+
     yield "Validating extracted webpage content..."
 
     valid_documents = []
@@ -215,6 +244,7 @@ def process_urls(urls):
 
         raise RuntimeError(
             "No meaningful webpage content was extracted. "
+            "The websites may block automated requests. "
             "Try publicly accessible article URLs."
         )
 
@@ -224,6 +254,7 @@ def process_urls(urls):
     )
 
     # Split documents into chunks
+
     yield "Splitting webpage content into chunks..."
 
     text_splitter = RecursiveCharacterTextSplitter(
@@ -245,6 +276,7 @@ def process_urls(urls):
     yield f"Generated {len(docs)} text chunks."
 
     # Generate unique document IDs
+
     yield "Generating document IDs..."
 
     uuids = [
@@ -253,11 +285,13 @@ def process_urls(urls):
     ]
 
     # Reset database only after successful extraction
+
     yield "Resetting vector database..."
 
     vector_store.reset_collection()
 
     # Store documents in ChromaDB
+
     yield "Adding documents to ChromaDB..."
 
     vector_store.add_documents(
@@ -286,9 +320,11 @@ def generate_answer(query):
         )
 
     # Initialize components
+
     initialize_components()
 
     # Check vector database
+
     document_count = vector_store._collection.count()
 
     if document_count == 0:
@@ -299,6 +335,7 @@ def generate_answer(query):
         )
 
     # Create retriever
+
     retriever = vector_store.as_retriever(
         search_kwargs={
             "k": 4
@@ -306,38 +343,46 @@ def generate_answer(query):
     )
 
     # Create Retrieval QA chain
+
     chain = RetrievalQAWithSourcesChain.from_llm(
         llm=llm,
         retriever=retriever
     )
 
-    # Generate answer
-    result = chain.invoke(
-        {
-            "question": query.strip()
-        },
-        return_only_outputs=True
-    )
+    try:
 
-    # Extract answer and sources
-    answer = result.get(
-        "answer",
-        "No answer generated."
-    )
+        # Generate answer
 
-    sources = result.get(
-        "sources",
-        ""
-    )
+        result = chain.invoke(
+            {
+                "question": query.strip()
+            },
+            return_only_outputs=True
+        )
 
-    return answer, sources
+        # Extract answer and sources
+
+        answer = result.get("answer") or "No answer generated."
+
+        sources = result.get("sources") or ""
+
+        return answer, sources
+
+    except Exception as e:
+
+        print("\nANSWER GENERATION ERROR:")
+        print(repr(e))
+
+        raise RuntimeError(
+            f"Unable to generate answer: {str(e)}"
+        )
 
 
 # ---------------- MAIN EXECUTION ----------------
 
 if __name__ == "__main__":
 
-    print("Real Estate RAG System")
+    print("IntelliRetrieve RAG System")
 
     print("------------------------------")
 
